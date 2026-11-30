@@ -665,6 +665,16 @@ textarea { resize: vertical; padding-right: 12px; }
 }
 .plateau-knoppen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
 
+/* -------------------------- blessureperiode --------------------------- */
+
+.blessure-periode {
+  margin: 10px 0 12px; padding: 11px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--card);
+}
+.blessure-periode p { margin: 0 0 10px; font-size: .82rem; color: var(--muted); line-height: 1.5; }
+.blessure-periode strong { color: var(--text); }
+.blessure-periode .row-actions { margin-top: 10px; }
+
 /* -------------------------------- teller ------------------------------ */
 
 .meter-top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
@@ -1551,6 +1561,7 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
     weekafsluitingGezien: '', // maandag van de week waarvan je de afsluiting wegklikte
     maandafsluitingGezien: '', // "YYYY-MM" van de maand waarvan je de afsluiting wegklikte
     doelLog: [],              // [{datum, veld, van, naar}]: wanneer je een doel aanpaste
+    geenBlessure: [],         // trainingsdagen na een lange pauze waarbij je zei: geen blessure
     goedeDagDrempel: 70,      // % vanaf wanneer een dag als "goed" telt (streak)
     countMissingAsZero: true, // lege dagen in het verleden tellen als 0%
     autoMacro: true,          // eiwit/kcal doel automatisch afleiden uit ingevulde waarden
@@ -2022,7 +2033,7 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
         }
       }
       // Lijsten moeten lijsten blijven, ook als er ooit iets raars binnenkomt.
-      ['oefeningen', 'schemas', 'doelLog'].forEach(function (k) {
+      ['oefeningen', 'schemas', 'doelLog', 'geenBlessure'].forEach(function (k) {
         if (!Array.isArray(s.settings[k])) s.settings[k] = [];
       });
       s.settings.doelLog = s.settings.doelLog.filter(function (r) {
@@ -2612,7 +2623,7 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
 
   /**
    * Een kopie maken van hoe alles er nú voor staat.
-   * soort: 'dag' | 'voor-wissen' | 'voor-terugzetten'
+   * soort: 'dag' | 'voor-wissen' | 'voor-terugzetten' | 'voor-blessure'
    *
    * De gegevens worden meteen vastgelegd, vóór er ook maar iets gewacht wordt:
    * wat er daarna gebeurt (een synchronisatie, het wissen zelf) zit er dus niet
@@ -2756,6 +2767,7 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
 
   var GD = global.GD;
   var store = GD.store;
+  var D = GD.date;
 
   function num(v) {
     if (v === null || v === undefined || v === '') return null;
@@ -3032,7 +3044,8 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
 
   /* De hele historie in één keer op een rij, opnieuw opgebouwd zodra er iets
      verandert. Zonder dat zou elke dagscore de hele opslag doorlopen. De
-     blessuredagen gaan mee, want die bepalen welke sessies herstel zijn. */
+     blessure- en trainingsdagen gaan mee, want die bepalen welke sessies
+     herstel zijn, en hoeveel. */
   var cache = null;
   var cacheRev = -1;
 
@@ -3040,24 +3053,31 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
     if (cache && cacheRev === store.rev()) return cache;
     var map = {};
     var blessures = [];
+    var trainingen = [];
     var entries = store.raw().entries;
     Object.keys(entries).sort().forEach(function (datum) {
-      if (entries[datum] && entries[datum].gesport === 'blessure') blessures.push(datum);
-      var o = entries[datum] && entries[datum].oefeningen;
-      if (!o || typeof o !== 'object') return;
-      Object.keys(o).forEach(function (oid) {
-        var oef = byId(oid);
-        zijden(oef).forEach(function (z) {
-          var l = leesZijde(o[oid], z.key);
-          if (!l) return;
-          var sleutel = oid + '|' + z.key;
-          (map[sleutel] = map[sleutel] || []).push({
-            datum: datum, kg: l.kg, reps: l.reps
+      var e = entries[datum];
+      if (!e) return;
+      if (e.gesport === 'blessure') blessures.push(datum);
+      var getraind = e.gesport === 'ja';
+      var o = e.oefeningen;
+      if (o && typeof o === 'object') {
+        Object.keys(o).forEach(function (oid) {
+          var oef = byId(oid);
+          zijden(oef).forEach(function (z) {
+            var l = leesZijde(o[oid], z.key);
+            if (!l) return;
+            var sleutel = oid + '|' + z.key;
+            (map[sleutel] = map[sleutel] || []).push({
+              datum: datum, kg: l.kg, reps: l.reps
+            });
+            if (e.gesport !== 'blessure') getraind = true;
           });
         });
-      });
+      }
+      if (getraind) trainingen.push(datum);
     });
-    cache = { sessies: map, blessures: blessures };
+    cache = { sessies: map, blessures: blessures, trainingen: trainingen, lengte: {} };
     cacheRev = store.rev();
     return cache;
   }
@@ -3076,9 +3096,20 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
    *
    * Alleen bij oefeningen die je vóór de blessure al deed: begon je er pas
    * daarna mee, dan valt er niets terug te winnen.
+   *
+   * Hoeveel sessies dat zijn, hangt af van hoe lang je eruit lag: één per week
+   * dat je niet trainde, minstens 3 en hoogstens 6. Na een week rust zit je zo
+   * weer op niveau; na twee maanden niet, en dan zouden drie sessies je alsnog
+   * opjagen om te snel te zwaar te gaan.
    * ------------------------------------------------------------------------- */
 
-  var HERSTEL_SESSIES = 3;
+  var HERSTEL_MIN = 3;
+  var HERSTEL_MAX = 6;
+
+  /** Hoeveel herstelsessies er horen bij zoveel dagen zonder training. */
+  function herstelSessies(dagen) {
+    return Math.max(HERSTEL_MIN, Math.min(HERSTEL_MAX, Math.floor((dagen || 0) / 7)));
+  }
 
   /** Je laatste blessuredag op of vóór `datum`, of null. */
   function laatsteBlessure(datum) {
@@ -3089,14 +3120,44 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
     return null;
   }
 
+  /** Je laatste training vóór `datum`, of null. */
+  function vorigeTraining(datum) {
+    var t = index().trainingen;
+    for (var i = t.length - 1; i >= 0; i--) {
+      if (t[i] < datum) return t[i];
+    }
+    return null;
+  }
+
+  /** Staat er een blessuredag van `van` tot en met `tot`? */
+  function blessureTussen(van, tot) {
+    return index().blessures.some(function (b) { return b >= van && b <= tot; });
+  }
+
+  /* Hoe lang je eruit lag rond blessuredag b, in dagen: van je laatste
+     training ervóór tot je eerste erna. -> { pauze, van } */
+  function lengte(b) {
+    var ix = index();
+    if (ix.lengte[b]) return ix.lengte[b];
+    var t = ix.trainingen, voor = null, na = null;
+    for (var k = 0; k < t.length; k++) {
+      if (t[k] < b) voor = t[k];
+      else { na = t[k]; break; }
+    }
+    var pauze = voor ? D.dagenTussen(voor, na || D.today()) : 0;
+    ix.lengte[b] = { pauze: pauze, van: herstelSessies(pauze) };
+    return ix.lengte[b];
+  }
+
   /* De hoeveelste sessie na je laatste blessure h[i] is, of 0 als hij geen
      herstelsessie (meer) is. `h` is de volledige historie van één kant. */
   function herstelNummer(h, i) {
     var b = laatsteBlessure(h[i].datum);
     if (!b) return 0;
+    var max = lengte(b).van;
     var n = 0;
     for (var j = i; j >= 0 && h[j].datum >= b; j--) {
-      if (++n > HERSTEL_SESSIES) return 0;
+      if (++n > max) return 0;
     }
     // Geen sessie van vóór de blessure: dan is er ook niets om naar terug te komen.
     return j >= 0 ? n : 0;
@@ -3104,18 +3165,42 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
 
   /**
    * Is de sessie op `datum` een van je eerste na een blessure?
-   * -> { sessie, van, blessure } of null
+   * -> { sessie, van, pauze, blessure } of null
+   * `pauze` is hoeveel dagen je niet trainde; daar volgt `van` uit.
    */
   function herstel(oid, zijdeKey, datum) {
     var h = historie(oid, zijdeKey);
     for (var i = h.length - 1; i >= 0; i--) {
       if (h[i].datum === datum) {
         var n = herstelNummer(h, i);
-        return n ? { sessie: n, van: HERSTEL_SESSIES, blessure: laatsteBlessure(datum) } : null;
+        if (!n) return null;
+        var b = laatsteBlessure(datum), l = lengte(b);
+        return { sessie: n, van: l.van, pauze: l.pauze, blessure: b };
       }
       if (h[i].datum < datum) break;
     }
     return null;
+  }
+
+  /**
+   * Een hele periode in één keer op Blessure zetten. Dagen waarop je trainde
+   * blijven staan; een rustdag of "nee" wordt blessure, want dat was het.
+   * -> { gezet, al, getraind }
+   */
+  function markeerBlessure(van, tot) {
+    var uit = { gezet: 0, al: 0, getraind: 0 };
+    if (!van || !tot || van > tot) return uit;
+    // Vooraf opzoeken: elke wijziging hieronder bouwt de index opnieuw op.
+    var getraind = {};
+    index().trainingen.forEach(function (d) { getraind[d] = true; });
+    D.range(van, tot).forEach(function (d) {
+      var e = store.entry(d);
+      if (e && e.gesport === 'blessure') { uit.al++; return; }
+      if (getraind[d]) { uit.getraind++; return; }
+      store.setField(d, 'gesport', 'blessure');
+      uit.gezet++;
+    });
+    return uit;
   }
 
   /**
@@ -3472,7 +3557,12 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
     geschat1RM: geschat1RM,
     dagResultaat: dagResultaat,
     herstel: herstel,
-    HERSTEL_SESSIES: HERSTEL_SESSIES,
+    herstelSessies: herstelSessies,
+    HERSTEL_MIN: HERSTEL_MIN,
+    HERSTEL_MAX: HERSTEL_MAX,
+    vorigeTraining: vorigeTraining,
+    blessureTussen: blessureTussen,
+    markeerBlessure: markeerBlessure,
     dagRegels: dagRegels,
     plateau: plateau,
     plateaus: plateaus,
@@ -8314,8 +8404,81 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
 
   /** Waarom een herstelsessie na een blessure niet meetelt. */
   function herstelUitleg(h) {
-    return 'Sessie ' + h.sessie + ' van ' + h.van + ' na je blessure. Telt alleen mee als hij ' +
-      'vooruitgaat, dus lichter beginnen kost je niets.';
+    return 'Sessie ' + h.sessie + ' van ' + h.van + ' na je blessure' +
+      (h.van > GD.lifts.HERSTEL_MIN ? ', want je trainde ' + duurTekst(h.pauze) + ' niet' : '') +
+      '. Telt alleen mee als hij vooruitgaat, dus lichter beginnen kost je niets.';
+  }
+
+  /** "10 dagen" of "8 weken" */
+  function duurTekst(dagen) {
+    if (dagen < 14) return dagen + ' dag' + (dagen === 1 ? '' : 'en');
+    return Math.floor(dagen / 7) + ' weken';
+  }
+
+  /** "vr 3 okt" */
+  function korteDag(datum) {
+    return D.dayName(datum) + ' ' + D.formatShort(datum);
+  }
+
+  var LANGE_PAUZE = 14; // dagen zonder training waarna de app vraagt of je geblesseerd was
+
+  /**
+   * Een hele periode in één keer op Blessure zetten, in plaats van dag voor
+   * dag. Op twee plekken:
+   * - op een blessuredag, als de dagen sinds je laatste training nog open staan;
+   * - op je eerste training na een lange pauze, of vandaag als je nog niets
+   *   invulde, als er in die pauze geen enkele blessuredag staat. Anders weet
+   *   de app niet dat je terugkomt van een blessure, en heet lichter beginnen
+   *   gewoon terugval.
+   */
+  function blessurePeriode(date, day) {
+    var L = GD.lifts;
+    var vandaag = D.today();
+    var vorige = L.vorigeTraining(date);
+    if (!vorige || date > vandaag) return '';
+    var van = vorige < D.addDays(date, -365) ? D.addDays(date, -365) : D.addDays(vorige, 1);
+    var tot = D.addDays(date, -1);
+    if (van > tot) return '';
+
+    var tekst, nee = '';
+    if (day.blessure) {
+      // Een paar dagen tussen je laatste training en je blessure zijn gewoon
+      // rustdagen. Pas na een week valt er een periode te markeren.
+      if (D.dagenTussen(vorige, date) - 1 < 7) return '';
+      var open = D.range(van, tot).some(function (d) {
+        var e = store.entry(d);
+        return !e || e.gesport !== 'blessure';
+      });
+      if (!open) return '';
+      tot = date;
+      tekst = '<strong>Langer geblesseerd?</strong> Je laatste training was op ' + esc(korteDag(vorige)) +
+        '. Zet de dagen daarna in één keer op Blessure.';
+    } else {
+      var terug = day.trainedValue === 'ja' || (date === vandaag && !day.trainedValue);
+      var pauze = D.dagenTussen(vorige, date);
+      if (!terug || pauze - 1 < LANGE_PAUZE) return '';
+      if (date < D.addDays(vandaag, -LANGE_PAUZE)) return '';
+      if (L.blessureTussen(D.addDays(vorige, 1), tot)) return '';
+      if (store.settings().geenBlessure.indexOf(vorige) !== -1) return '';
+      tekst = 'Je trainde <strong>' + duurTekst(pauze) + '</strong> niet: je laatste training was op ' +
+        esc(korteDag(vorige)) + '. Was je geblesseerd? Zet die periode dan op Blessure. Je eerste ' +
+        L.herstelSessies(pauze) + ' sessies van elke oefening tellen dan alleen mee als ze vooruitgaan, ' +
+        'zodat je rustig kunt opbouwen.';
+      nee = '<button class="btn btn-ghost btn-sm" data-action="geen-blessure" data-vorige="' + esc(vorige) +
+        '">Nee, gewoon een pauze</button>';
+    }
+
+    return '<div class="blessure-periode">' +
+      '<p>' + tekst + '</p>' +
+      '<div class="gw-datums">' +
+      '<label class="field"><span class="field-label">Van</span>' +
+      '<input type="date" id="bp-van" value="' + van + '" max="' + vandaag + '"></label>' +
+      '<label class="field"><span class="field-label">Tot en met</span>' +
+      '<input type="date" id="bp-tot" value="' + tot + '" max="' + vandaag + '"></label>' +
+      '</div>' +
+      '<div class="row-actions">' +
+      '<button class="btn btn-primary btn-sm" data-action="blessure-periode">Op Blessure zetten</button>' +
+      nee + '</div></div>';
   }
 
   /** Waarom een set met minder reps maar meer kilo's zo beoordeeld wordt. */
@@ -8448,13 +8611,14 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
     // Op een rustdag, met een blessure of zonder training alleen tonen als er
     // wél iets staat.
     var rust = day.trainedValue === 'nee' || day.trainedValue === 'rustdag' || day.trainedValue === 'blessure';
+    var periode = blessurePeriode(date, day);
     if (rust && !ids.length) {
-      return '<section class="card card-quiet">' +
+      return '<section class="card' + (periode ? '' : ' card-quiet') + '">' +
         '<div class="card-head"><h2>' + GD.icon('gesport') + 'Oefeningen</h2></div>' +
         '<p class="hint">' + (day.blessure
           ? 'Geblesseerd, dus vandaag niets bij te houden. Herstel eerst goed.'
           : 'Geen training vandaag, dus niets bij te houden.') + '</p>' +
-        '</section>';
+        periode + '</section>';
     }
 
     if (!schemas.length) {
@@ -8505,9 +8669,12 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
         '</div>'
       : '';
 
+    var herstelVan = 0;
+    res.regels.forEach(function (r) { if (r.herstel && r.herstel.van > herstelVan) herstelVan = r.herstel.van; });
     var naBlessure = res.herstel
-      ? 'Na een blessure tellen je eerste ' + L.HERSTEL_SESSIES + ' sessies van elke oefening alleen ' +
-        'mee als ze vooruitgaan, en een plateau telt pas vanaf daarna. '
+      ? 'Na een blessure tellen je eerste ' + herstelVan + ' sessies van elke oefening alleen ' +
+        'mee als ze vooruitgaan, en een plateau telt pas vanaf daarna. Hoe langer je niet trainde, ' +
+        'hoe meer sessies: één per week, minstens ' + L.HERSTEL_MIN + ' en hoogstens ' + L.HERSTEL_MAX + '. '
       : '';
     var uitleg = naBlessure + (res.vergeleken || res.herstel
       ? 'Vooruit telt zodra gewicht én reps gelijk of hoger zijn en er minstens één omhoog gaat. ' +
@@ -8521,6 +8688,7 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
 
     return '<section class="card">' +
       '<div class="card-head"><h2>' + GD.icon('gesport') + 'Oefeningen</h2>' + status + '</div>' +
+      periode +
       '<div class="segmented schema-keuze" role="group" aria-label="Schema van vandaag">' + keuze + '</div>' +
       '<div class="lifts">' + rijen + '</div>' +
       toevoegen +
@@ -9531,8 +9699,7 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
       '</div>' +
       '<p class="hint">Een oefening uit een schema halen laat je ingevulde sessies staan. ' +
       'Met ↺ begin je opnieuw met tellen, bijvoorbeeld na een deload. Na een blessure hoeft dat niet: ' +
-      'je eerste ' + GD.lifts.HERSTEL_SESSIES + ' sessies per oefening tellen dan vanzelf alleen mee als ' +
-      'ze vooruitgaan.</p>' +
+      'je eerste sessies per oefening tellen dan vanzelf alleen mee als ze vooruitgaan.</p>' +
       '</section>';
   }
 
@@ -9573,7 +9740,8 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
   var KOPIE_SOORT = {
     dag: 'dagelijks',
     'voor-wissen': 'vlak voor wissen',
-    'voor-terugzetten': 'vlak voor terugzetten'
+    'voor-terugzetten': 'vlak voor terugzetten',
+    'voor-blessure': 'vlak voor een blessureperiode'
   };
 
   /** De automatische kopieën. Die staan in IndexedDB en komen dus later binnen. */
@@ -9808,8 +9976,10 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
       '<li>Kies je <em>Rustdag</em> of <em>Blessure</em>, dan telt “gesport” niet mee — een rustdag of ' +
       'een blessure verpest je score dus niet. ' +
       'Progressive overload en de post-workout maaltijd tellen alleen mee op dagen dat je écht getraind hebt. ' +
-      'Na een blessure telt een oefening de eerste ' + GD.lifts.HERSTEL_SESSIES + ' sessies alleen mee als ' +
-      'hij vooruitgaat: lichter beginnen is dan geen terugval.</li>' +
+      'Na een blessure telt een oefening de eerste sessies alleen mee als hij vooruitgaat: lichter ' +
+      'beginnen is dan geen terugval. Dat zijn er één per week dat je niet trainde, minstens ' +
+      GD.lifts.HERSTEL_MIN + ' en hoogstens ' + GD.lifts.HERSTEL_MAX + '. Was je langer geblesseerd, ' +
+      'dan zet je die hele periode in één keer op Blessure bij de oefeningen van een blessuredag.</li>' +
       '<li>Zolang een dag loopt zie je een <em>tussenstand</em>: de punten die je al binnen hebt, ' +
       'gedeeld door alle punten die vandaag te halen waren. De vage ring eromheen laat zien waar je ' +
       'vandaag nog op uit kunt komen, en de ring blijft in één kleur tot de dag om is — een halve dag ' +
@@ -10614,6 +10784,37 @@ body.rust-aan .toast { bottom: calc(104px + env(safe-area-inset-bottom)); }
     if (action === 'plateau-negeren') {
       GD.lifts.plateauWegklikken(el.dataset.oef, S.num(el.dataset.sessies) || 0, el.dataset.vanaf || null);
       toast('Gemeld zodra het langer stilstaat, of als hij na vooruitgang opnieuw vastloopt.');
+      render();
+      return;
+    }
+    if (action === 'blessure-periode') {
+      var bpVan = ($('#bp-van') || {}).value || '';
+      var bpTot = ($('#bp-tot') || {}).value || '';
+      var isoDatum = /^\d{4}-\d{2}-\d{2}$/;
+      if (!isoDatum.test(bpVan) || !isoDatum.test(bpTot)) { toast('Vul allebei de datums in.', 'bad'); return; }
+      if (bpVan > bpTot) { toast('De begindatum ligt na de einddatum.', 'bad'); return; }
+      if (bpTot > D.today()) { toast('Een blessure in de toekomst kun je nog niet invullen.', 'bad'); return; }
+      if (D.dagenTussen(bpVan, bpTot) > 365) { toast('Dat is meer dan een jaar. Kies een kortere periode.', 'bad'); return; }
+      // Eerst een kopie, zoals bij wissen en terugzetten. Lukt die niet, dan
+      // gaat het toch door: dit vult alleen "gesport" in en wist niets.
+      var kopie = GD.vangnet ? GD.vangnet.maak('voor-blessure').catch(function () { return null; }) : Promise.resolve(null);
+      kopie.then(function () {
+        var r = GD.lifts.markeerBlessure(bpVan, bpTot);
+        ui.kopieen = null;
+        toast(r.gezet
+          ? r.gezet + ' dag' + (r.gezet === 1 ? '' : 'en') + ' op Blessure gezet.' +
+            (r.getraind ? ' ' + r.getraind + ' dag' + (r.getraind === 1 ? '' : 'en') +
+              ' waarop je trainde ' + (r.getraind === 1 ? 'bleef' : 'bleven') + ' staan.' : '')
+          : 'Er viel niets te veranderen: die dagen stonden al op Blessure of je trainde toen.');
+        render();
+      });
+      return;
+    }
+    if (action === 'geen-blessure') {
+      var weg = store.settings().geenBlessure.slice(-19);
+      weg.push(el.dataset.vorige);
+      store.setSetting('geenBlessure', weg);
+      toast('Dan blijft het een gewone pauze.');
       render();
       return;
     }

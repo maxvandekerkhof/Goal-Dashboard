@@ -130,10 +130,14 @@ opnieuw beginnen met tellen, bijvoorbeeld na een deload. Staat er nog niets, dan
 ### Na een blessure
 
 Kom je terug na een of meer dagen **Blessure**, dan begin je lichter dan je was, en dat
-hoort ook zo. De app noemt dat geen terugval. Je **eerste drie sessies van elke oefening** na je laatste
-blessuredag zijn herstelsessies:
+hoort ook zo. De app noemt dat geen terugval. Je **eerste sessies van elke oefening** na je laatste
+blessuredag zijn herstelsessies. Hoeveel dat er zijn, hangt af van hoe lang je niet trainde,
+gerekend van je laatste training vóór de blessure tot je eerste erna: **één per week**, minstens
+drie en hoogstens zes. Na een week eruit zijn het er dus drie, na vier weken vier en na zes
+weken of meer zes.
 
 - Gaat zo'n sessie **vooruit**, dan telt dat gewoon mee.
+
 - Zo niet, dan staat er **herstel** bij de oefening, met welke sessie het is, en telt hij
   niet mee voor *Progressive overload*. Zijn al je oefeningen die dag herstelsessies, dan
   valt het doel weg, net als op een rustdag.
@@ -143,6 +147,17 @@ blessuredag zijn herstelsessies:
 Dit geldt alleen voor oefeningen die je vóór de blessure al deed. Je hoeft er niets voor in
 te stellen en ook niet met **↺** opnieuw te beginnen: zet je de blessuredagen terug op iets
 anders, dan oordeelt de app weer zoals altijd.
+
+**Een hele periode in één keer.** Was je weken geblesseerd, dan hoef je niet elke dag apart op
+Blessure te zetten. Zet één dag op Blessure; onder **Oefeningen** biedt de app dan aan om alle
+dagen sinds je laatste training mee te nemen, met een begin- en einddatum die je nog kunt
+aanpassen. Dagen waarop je trainde blijven staan, en de app maakt eerst een kopie, die je
+terugvindt onder **Automatische kopieën**.
+
+Vul je niets in en begin je gewoon weer met trainen, na twee weken of langer zonder training
+en zonder één blessuredag, dan vraagt de app het zelf: *was je geblesseerd?* Met **Op Blessure
+zetten** wordt die pauze een blessure en beginnen je oefeningen mild. Met **Nee, gewoon een
+pauze** vraagt hij het voor die pauze niet meer.
 
 ### Rusttimer
 
@@ -776,13 +791,14 @@ geweigerd. `.npmrc` zet installatiescripts van pakketten uit, zodat een installa
 bestanden neerzet en niets uitvoert. Geen van beide raakt de app zelf: die gebruikt geen
 npm-pakketten en GitHub Pages serveert alleen je eigen bestanden.
 
-`npm test` start zelf een kleine webserver en draait negentien suites achter elkaar: de dagscore,
+`npm test` start zelf een kleine webserver en draait twintig suites achter elkaar: de dagscore,
 de voedingsdoelen, het eiwitdoel, progressive overload, verbruik, gewicht,
 gegevensveiligheid (synchroniseren met een nagebootste Supabase, twee tabbladen,
 terugzetten, het vangnet), het advies van de weekafsluiting, de kleinere punten, de twee
 weken na een nieuw caloriedoel, de maandafsluiting, gewicht over een zelfgekozen periode,
 het inklappen van de instellingen, een aanpassing van je caloriedoel achteraf, de rusttimer,
-de mijlpalen, de blessure-optie, het herstel na een blessure en alle schermen op telefoonbreedte.
+de mijlpalen, de blessure-optie, het herstel na een blessure, terugkomen na een lange
+blessure en alle schermen op telefoonbreedte.
 
 Een paar stukken rekenen met je eigen gegevens na, bijvoorbeeld of de weekafsluiting op
 je echte wegingen hetzelfde zegt als de dagkaart. **Die gegevens staan niet in deze repo**

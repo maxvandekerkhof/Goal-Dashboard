@@ -14,6 +14,7 @@
 
   var GD = global.GD;
   var store = GD.store;
+  var D = GD.date;
 
   function num(v) {
     if (v === null || v === undefined || v === '') return null;
@@ -290,7 +291,8 @@
 
   /* De hele historie in één keer op een rij, opnieuw opgebouwd zodra er iets
      verandert. Zonder dat zou elke dagscore de hele opslag doorlopen. De
-     blessuredagen gaan mee, want die bepalen welke sessies herstel zijn. */
+     blessure- en trainingsdagen gaan mee, want die bepalen welke sessies
+     herstel zijn, en hoeveel. */
   var cache = null;
   var cacheRev = -1;
 
@@ -298,24 +300,31 @@
     if (cache && cacheRev === store.rev()) return cache;
     var map = {};
     var blessures = [];
+    var trainingen = [];
     var entries = store.raw().entries;
     Object.keys(entries).sort().forEach(function (datum) {
-      if (entries[datum] && entries[datum].gesport === 'blessure') blessures.push(datum);
-      var o = entries[datum] && entries[datum].oefeningen;
-      if (!o || typeof o !== 'object') return;
-      Object.keys(o).forEach(function (oid) {
-        var oef = byId(oid);
-        zijden(oef).forEach(function (z) {
-          var l = leesZijde(o[oid], z.key);
-          if (!l) return;
-          var sleutel = oid + '|' + z.key;
-          (map[sleutel] = map[sleutel] || []).push({
-            datum: datum, kg: l.kg, reps: l.reps
+      var e = entries[datum];
+      if (!e) return;
+      if (e.gesport === 'blessure') blessures.push(datum);
+      var getraind = e.gesport === 'ja';
+      var o = e.oefeningen;
+      if (o && typeof o === 'object') {
+        Object.keys(o).forEach(function (oid) {
+          var oef = byId(oid);
+          zijden(oef).forEach(function (z) {
+            var l = leesZijde(o[oid], z.key);
+            if (!l) return;
+            var sleutel = oid + '|' + z.key;
+            (map[sleutel] = map[sleutel] || []).push({
+              datum: datum, kg: l.kg, reps: l.reps
+            });
+            if (e.gesport !== 'blessure') getraind = true;
           });
         });
-      });
+      }
+      if (getraind) trainingen.push(datum);
     });
-    cache = { sessies: map, blessures: blessures };
+    cache = { sessies: map, blessures: blessures, trainingen: trainingen, lengte: {} };
     cacheRev = store.rev();
     return cache;
   }
@@ -334,9 +343,20 @@
    *
    * Alleen bij oefeningen die je vóór de blessure al deed: begon je er pas
    * daarna mee, dan valt er niets terug te winnen.
+   *
+   * Hoeveel sessies dat zijn, hangt af van hoe lang je eruit lag: één per week
+   * dat je niet trainde, minstens 3 en hoogstens 6. Na een week rust zit je zo
+   * weer op niveau; na twee maanden niet, en dan zouden drie sessies je alsnog
+   * opjagen om te snel te zwaar te gaan.
    * ------------------------------------------------------------------------- */
 
-  var HERSTEL_SESSIES = 3;
+  var HERSTEL_MIN = 3;
+  var HERSTEL_MAX = 6;
+
+  /** Hoeveel herstelsessies er horen bij zoveel dagen zonder training. */
+  function herstelSessies(dagen) {
+    return Math.max(HERSTEL_MIN, Math.min(HERSTEL_MAX, Math.floor((dagen || 0) / 7)));
+  }
 
   /** Je laatste blessuredag op of vóór `datum`, of null. */
   function laatsteBlessure(datum) {
@@ -347,14 +367,44 @@
     return null;
   }
 
+  /** Je laatste training vóór `datum`, of null. */
+  function vorigeTraining(datum) {
+    var t = index().trainingen;
+    for (var i = t.length - 1; i >= 0; i--) {
+      if (t[i] < datum) return t[i];
+    }
+    return null;
+  }
+
+  /** Staat er een blessuredag van `van` tot en met `tot`? */
+  function blessureTussen(van, tot) {
+    return index().blessures.some(function (b) { return b >= van && b <= tot; });
+  }
+
+  /* Hoe lang je eruit lag rond blessuredag b, in dagen: van je laatste
+     training ervóór tot je eerste erna. -> { pauze, van } */
+  function lengte(b) {
+    var ix = index();
+    if (ix.lengte[b]) return ix.lengte[b];
+    var t = ix.trainingen, voor = null, na = null;
+    for (var k = 0; k < t.length; k++) {
+      if (t[k] < b) voor = t[k];
+      else { na = t[k]; break; }
+    }
+    var pauze = voor ? D.dagenTussen(voor, na || D.today()) : 0;
+    ix.lengte[b] = { pauze: pauze, van: herstelSessies(pauze) };
+    return ix.lengte[b];
+  }
+
   /* De hoeveelste sessie na je laatste blessure h[i] is, of 0 als hij geen
      herstelsessie (meer) is. `h` is de volledige historie van één kant. */
   function herstelNummer(h, i) {
     var b = laatsteBlessure(h[i].datum);
     if (!b) return 0;
+    var max = lengte(b).van;
     var n = 0;
     for (var j = i; j >= 0 && h[j].datum >= b; j--) {
-      if (++n > HERSTEL_SESSIES) return 0;
+      if (++n > max) return 0;
     }
     // Geen sessie van vóór de blessure: dan is er ook niets om naar terug te komen.
     return j >= 0 ? n : 0;
@@ -362,18 +412,42 @@
 
   /**
    * Is de sessie op `datum` een van je eerste na een blessure?
-   * -> { sessie, van, blessure } of null
+   * -> { sessie, van, pauze, blessure } of null
+   * `pauze` is hoeveel dagen je niet trainde; daar volgt `van` uit.
    */
   function herstel(oid, zijdeKey, datum) {
     var h = historie(oid, zijdeKey);
     for (var i = h.length - 1; i >= 0; i--) {
       if (h[i].datum === datum) {
         var n = herstelNummer(h, i);
-        return n ? { sessie: n, van: HERSTEL_SESSIES, blessure: laatsteBlessure(datum) } : null;
+        if (!n) return null;
+        var b = laatsteBlessure(datum), l = lengte(b);
+        return { sessie: n, van: l.van, pauze: l.pauze, blessure: b };
       }
       if (h[i].datum < datum) break;
     }
     return null;
+  }
+
+  /**
+   * Een hele periode in één keer op Blessure zetten. Dagen waarop je trainde
+   * blijven staan; een rustdag of "nee" wordt blessure, want dat was het.
+   * -> { gezet, al, getraind }
+   */
+  function markeerBlessure(van, tot) {
+    var uit = { gezet: 0, al: 0, getraind: 0 };
+    if (!van || !tot || van > tot) return uit;
+    // Vooraf opzoeken: elke wijziging hieronder bouwt de index opnieuw op.
+    var getraind = {};
+    index().trainingen.forEach(function (d) { getraind[d] = true; });
+    D.range(van, tot).forEach(function (d) {
+      var e = store.entry(d);
+      if (e && e.gesport === 'blessure') { uit.al++; return; }
+      if (getraind[d]) { uit.getraind++; return; }
+      store.setField(d, 'gesport', 'blessure');
+      uit.gezet++;
+    });
+    return uit;
   }
 
   /**
@@ -730,7 +804,12 @@
     geschat1RM: geschat1RM,
     dagResultaat: dagResultaat,
     herstel: herstel,
-    HERSTEL_SESSIES: HERSTEL_SESSIES,
+    herstelSessies: herstelSessies,
+    HERSTEL_MIN: HERSTEL_MIN,
+    HERSTEL_MAX: HERSTEL_MAX,
+    vorigeTraining: vorigeTraining,
+    blessureTussen: blessureTussen,
+    markeerBlessure: markeerBlessure,
     dagRegels: dagRegels,
     plateau: plateau,
     plateaus: plateaus,
