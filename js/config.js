@@ -127,6 +127,7 @@
     weekafsluitingGezien: '', // maandag van de week waarvan je de afsluiting wegklikte
     maandafsluitingGezien: '', // "YYYY-MM" van de maand waarvan je de afsluiting wegklikte
     doelLog: [],              // [{datum, veld, van, naar}]: wanneer je een doel aanpaste
+    geenBlessure: [],         // trainingsdagen na een lange pauze waarbij je zei: geen blessure
     goedeDagDrempel: 70,      // % vanaf wanneer een dag als "goed" telt (streak)
     countMissingAsZero: true, // lege dagen in het verleden tellen als 0%
     autoMacro: true,          // eiwit/kcal doel automatisch afleiden uit ingevulde waarden

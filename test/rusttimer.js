@@ -129,7 +129,12 @@ async function main() {
 
     await page.clock.runFor(61000);
     b = await balk(page);
-    check('een minuut later gaat hij vanzelf weg', !b.zichtbaar && !b.bodyKlasse && !b.opgeslagen, b);
+    check('een minuut later staat hij er nog, met hoe lang je rust al voorbij is',
+      b.zichtbaar && b.klaar && /\+1:01$/.test(b.naam), b);
+
+    await page.clock.runFor(240000);
+    b = await balk(page);
+    check('na vijf minuten gaat hij vanzelf weg', !b.zichtbaar && !b.bodyKlasse && !b.opgeslagen, b);
 
     const na = await page.evaluate(() => localStorage.getItem('goaldash.v1'));
     check('de timer raakt je gegevens niet aan', voor === na);
@@ -157,6 +162,54 @@ async function main() {
     await page.clock.runFor(91000);
     b = await balk(page);
     check('piepje uit: alleen het onhoorbare toontje bij het starten', b.klaar && b.tonen - t0 === 1, { t0, na: b.tonen });
+    await page.click('[data-rust="stop"]');
+  }
+
+  console.log('\nBlijft staan bij wisselen en scrollen');
+  {
+    await page.evaluate(() => GD.store.setSetting('rustGeluid', true));
+    await page.locator('[data-action="rust-start"]').nth(1).click();
+    // Ligt de balk bovenop? Dan vind je hem terug op het punt midden in de balk.
+    const bovenop = () => page.evaluate(() => {
+      const el = document.getElementById('rust');
+      const r = el.getBoundingClientRect();
+      const raak = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {
+        zichtbaar: !el.hidden && r.height > 0 && r.bottom <= window.innerHeight && r.top >= 0,
+        bovenop: !!(raak && raak.closest('#rust')),
+        tijd: (el.querySelector('.rust-tijd') || {}).textContent || null
+      };
+    });
+    const vreemd = [];
+    for (const view of ['week', 'maand', 'gewicht', 'instellingen', 'dag']) {
+      await page.click('.tab[data-view="' + view + '"]');
+      await page.clock.runFor(2000);
+      let b = await bovenop();
+      if (!b.zichtbaar || !b.bovenop || !b.tijd) vreemd.push([view, 'na wisselen', b]);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.clock.runFor(1000);
+      b = await bovenop();
+      if (!b.zichtbaar || !b.bovenop || !b.tijd) vreemd.push([view, 'onderaan', b]);
+    }
+    check('op elke pagina, ook helemaal onderaan, zichtbaar en bovenop', !vreemd.length, vreemd);
+    const t = (await balk(page)).tijd;
+    check('en hij telde gewoon door: 15 seconden later 1:15', t === '1:15', t);
+
+    const laag = await page.evaluate(() => {
+      const s = getComputedStyle(document.getElementById('rust'));
+      return { willChange: s.willChange, transform: s.transform };
+    });
+    check('een eigen laag, zodat een iPhone hem niet onder bewegende kaarten tekent',
+      laag.willChange === 'transform' && laag.transform !== 'none', laag);
+
+    // Haalt iets hem toch weg, dan staat hij er bij de volgende tik weer.
+    await page.evaluate(() => {
+      const el = document.getElementById('rust');
+      el.hidden = true; el.innerHTML = '';
+    });
+    await page.clock.runFor(300);
+    const b = await balk(page);
+    check('weggehaald? bij de volgende tik staat hij er weer', b.zichtbaar && b.tijd === '1:15' && /Curls/.test(b.naam), b);
     await page.click('[data-rust="stop"]');
   }
 

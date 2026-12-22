@@ -176,7 +176,7 @@
         }
       }
       // Lijsten moeten lijsten blijven, ook als er ooit iets raars binnenkomt.
-      ['oefeningen', 'schemas', 'doelLog'].forEach(function (k) {
+      ['oefeningen', 'schemas', 'doelLog', 'geenBlessure'].forEach(function (k) {
         if (!Array.isArray(s.settings[k])) s.settings[k] = [];
       });
       s.settings.doelLog = s.settings.doelLog.filter(function (r) {

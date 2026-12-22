@@ -646,6 +646,16 @@ textarea { resize: vertical; padding-right: 12px; }
 }
 .plateau-knoppen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
 
+/* -------------------------- blessureperiode --------------------------- */
+
+.blessure-periode {
+  margin: 10px 0 12px; padding: 11px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--card);
+}
+.blessure-periode p { margin: 0 0 10px; font-size: .82rem; color: var(--muted); line-height: 1.5; }
+.blessure-periode strong { color: var(--text); }
+.blessure-periode .row-actions { margin-top: 10px; }
+
 /* -------------------------------- teller ------------------------------ */
 
 .meter-top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
@@ -1262,7 +1272,14 @@ html[data-theme="light"] .view > .card.mijlpaal-kaart > .card-head > h2 .ico { c
   position: fixed;
   left: 50%;
   bottom: calc(12px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+  /* Een eigen laag, met translate3d in plaats van translateX. Zonder die laag
+     tekent een iPhone de balk soms ónder kaarten die net bewegen — tijdens het
+     scrollen, of terwijl een nieuwe pagina zich opbouwt — en dan lijkt hij
+     verdwenen, ondanks z-index. */
+  transform: translate3d(-50%, 0, 0);
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
   width: min(calc(100vw - 24px), 520px);
   z-index: 40;
   display: grid;
@@ -1283,6 +1300,7 @@ html[data-theme="light"] .rust { --rust-klaar: #00875e; box-shadow: 0 8px 24px r
   font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
 }
 .rust-naam > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rust-naam > .rust-over { flex: none; overflow: visible; color: var(--rust-klaar); font-variant-numeric: tabular-nums; }
 .rust-tijd {
   grid-area: tijd;
   font-family: var(--font-mono); font-variant-numeric: tabular-nums;

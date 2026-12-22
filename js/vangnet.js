@@ -65,7 +65,7 @@
 
   /**
    * Een kopie maken van hoe alles er nú voor staat.
-   * soort: 'dag' | 'voor-wissen' | 'voor-terugzetten'
+   * soort: 'dag' | 'voor-wissen' | 'voor-terugzetten' | 'voor-blessure'
    *
    * De gegevens worden meteen vastgelegd, vóór er ook maar iets gewacht wordt:
    * wat er daarna gebeurt (een synchronisatie, het wissen zelf) zit er dus niet

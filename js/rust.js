@@ -22,7 +22,9 @@
   var KEY = 'goaldash.rust';
   var STAP = 15;              // seconden per tik op −15 / +15
   var MAX = 900;              // nooit meer dan een kwartier rust over
-  var KLAAR_ZICHTBAAR = 60;   // zo lang blijft "rust voorbij" staan
+  // Zo lang blijft "rust voorbij" staan, met de tijd die erbij kwam. Kijk je
+  // even op een andere pagina, dan is hij er nog als je terugkomt.
+  var KLAAR_ZICHTBAAR = 300;
   var PIEP_MARGE = 3;         // later dan dit na het eind is een piepje zinloos
 
   /* De keuzes bij Instellingen: van een halve minuut tot vijf minuten. */
@@ -119,7 +121,9 @@
       getekend = null;
       return;
     }
-    if (helemaal || fase !== getekend) {
+    // Ook opnieuw als de balk leeg of verborgen is terwijl er een timer loopt:
+    // wat hem ook weghaalde, bij de volgende tik staat hij er weer.
+    if (helemaal || fase !== getekend || el.hidden || !el.firstChild) {
       el.hidden = false;
       el.className = 'rust' + (fase === 'klaar' ? ' rust-klaar' : '');
       el.innerHTML = fase === 'loopt'
@@ -131,7 +135,8 @@
           '<button type="button" class="btn btn-ghost btn-sm" data-rust="stop" aria-label="Timer stoppen">' +
           GD.icon('kruis', 16) + '</button></div>' +
           '<div class="rust-voortgang"><span class="rust-vulling"></span></div>'
-        : '<span class="rust-naam">' + GD.icon('timer', 14) + '<span>Rust voorbij · ' + esc(stand.naam) + '</span></span>' +
+        : '<span class="rust-naam">' + GD.icon('timer', 14) + '<span>Rust voorbij · ' + esc(stand.naam) + '</span>' +
+          '<span class="rust-over"></span></span>' +
           '<span class="rust-tijd rust-klaar-tekst" role="status">Volgende set!</span>' +
           '<div class="rust-knoppen">' +
           '<button type="button" class="btn btn-sm" data-rust="opnieuw">Nog een keer</button>' +
@@ -144,6 +149,10 @@
       var v = el.querySelector('.rust-vulling');
       if (t) t.textContent = tijd(over());
       if (v) v.style.width = Math.min(100, Math.max(0, (1 - over() / stand.duur) * 100)).toFixed(1) + '%';
+    } else {
+      // Hoe lang je rust al voorbij is.
+      var extra = el.querySelector('.rust-over');
+      if (extra) extra.textContent = '+' + tijd(Math.floor(-over()));
     }
   }
 
