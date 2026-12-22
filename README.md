@@ -172,7 +172,9 @@ erop na je set, dan telt onderin een balk af, met de oefening erbij:
 
 Met **−15** en **+15** schuif je deze ene rust een kwart minuut op; **✕** stopt hem. Is de
 tijd om, dan wordt de balk groen met *Volgende set!* en klinken er drie korte piepjes. Met
-**Nog een keer** start dezelfde rust opnieuw. Een minuut later verdwijnt de balk vanzelf.
+**Nog een keer** start dezelfde rust opnieuw. Naast de oefening telt hij bij hoe lang je rust
+al voorbij is (*+0:45*), zodat je ook na een blik op een andere pagina nog ziet waar je bent.
+Na vijf minuten verdwijnt de balk vanzelf.
 
 De rusttijd stel je in bij **Instellingen → Trainingsschema's**: bovenaan een **standaard
 rusttijd** (begint op 2:00) en bij elke oefening een eigen tijd, van 0:30 tot 5:00, of
@@ -183,6 +185,8 @@ Goed om te weten:
 
 - De timer telt vanaf een eindtijd, dus hij klopt nog steeds als je even een ander scherm
   opent, de app herlaadt of je telefoon wegstopt.
+- De balk blijft staan als je scrolt of naar Week, Maand of Instellingen gaat. Hij heeft een
+  eigen laag, zodat een iPhone hem niet onder kaarten tekent die net bewegen.
 - **Het seintje komt alleen in de app zelf.** Een iPhone laat een website niet trillen, en
   zodra je scherm op slot gaat ligt de app stil: een melding op je vergrendelscherm kan dus
   niet. Daarom houdt de app je scherm aan zolang de timer loopt. Staat je iPhone op stil,
